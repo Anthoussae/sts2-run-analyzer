@@ -1,0 +1,733 @@
+<button id="analyzeBtn">Analyze Runs</button>
+
+<button id="toggleInstructionsBtn" style="margin-left: 10px">
+  Show Instructions
+</button>
+
+<label for="runFilesInput" style="margin-left: 12px">
+  Choose .run files:
+</label>
+<input id="runFilesInput" type="file" accept=".run" multiple />
+
+<div id="fileSelectionStatus" style="margin-top: 8px"></div>
+
+<div id="instructionsBlock" style="margin-top: 12px"></div>
+<link rel="stylesheet" href="/styles.css" />
+
+<main id="analysisDashboard">
+  <section id="summarySection">
+    <h2>Summary</h2>
+    <div id="summaryBlock"></div>
+  </section>
+
+  <section id="winsSection">
+    <h2>Wins and Losses</h2>
+    <div id="winsBlock"></div>
+  </section>
+
+  <section id="charactersSection">
+    <h2>Runs by Character</h2>
+    <div id="charactersBlock"></div>
+  </section>
+
+  <section id="filtersSection">
+    <h2>Filters</h2>
+    <label for="minObtainedInput">Minimum Times Obtained:</label>
+    <input
+      id="minObtainedInput"
+      type="number"
+      min="0"
+      max="999"
+      step="1"
+      value="5"
+    />
+    <button id="applyFilterBtn">Apply Filter</button>
+  </section>
+
+  <section id="relicsSection">
+    <h2>
+      Relic Stats
+      <button id="toggleRelicsBtn" style="margin-left: 10px">
+        Hide Relics
+      </button>
+    </h2>
+    <div id="relicsBlock"></div>
+  </section>
+
+  <section id="cardsSection">
+    <h2>Card Stats</h2>
+    <div id="cardClassFilterControls"></div>
+    <div id="cardsBlock"></div>
+  </section>
+
+  <script>
+    document
+      .getElementById("analyzeBtn")
+      .addEventListener("click", loadAnalysis);
+    document
+      .getElementById("applyFilterBtn")
+      .addEventListener("click", applyTimesObtainedFilter);
+    document
+      .getElementById("toggleRelicsBtn")
+      .addEventListener("click", toggleRelicsVisibility);
+    document
+      .getElementById("runFilesInput")
+      .addEventListener("change", updateFileSelectionStatus);
+    document
+      .getElementById("toggleInstructionsBtn")
+      .addEventListener("click", toggleInstructions);
+
+    let latestAnalysisResult = null;
+    let activeCardClassFilters = new Set();
+    let knownCardClasses = [];
+    let relicsVisible = true;
+    let instructionsVisible = false;
+
+    function toggleInstructions() {
+      instructionsVisible = !instructionsVisible;
+
+      const button = document.getElementById("toggleInstructionsBtn");
+      const block = document.getElementById("instructionsBlock");
+
+      if (!instructionsVisible) {
+        button.textContent = "Show Instructions";
+        block.innerHTML = "";
+        return;
+      }
+
+      button.textContent = "Hide Instructions";
+
+      block.innerHTML = `
+    <div style="max-width: 700px;">
+      <p>
+        Slay the Spire 2 saves all your run history as individual .run files.
+        Navigate to the folder where these files are saved on your computer.
+      </p>
+      <p>
+        Sample path:
+        <br />
+        <code>
+          Library/Application Support/Steam/userdata/[YOUR_STEAM_ID_NUMBER]/2868840/remote/profile1/saves/history
+        </code>
+      </p>
+      <p>
+        Click “Choose .run files” and select all of them, then press “Analyze Runs.”
+      </p>
+    </div>
+  `;
+    }
+    function toggleRelicsVisibility() {
+      relicsVisible = !relicsVisible;
+
+      const button = document.getElementById("toggleRelicsBtn");
+      button.textContent = relicsVisible ? "Hide Relics" : "Show Relics";
+
+      if (!latestAnalysisResult) return;
+
+      const averageWinPct = latestAnalysisResult.winsAndLosses.winRate * 100;
+      const minTimesObtained = getMinTimesObtainedFilter();
+
+      renderRelicStats(
+        latestAnalysisResult.relicStats,
+        averageWinPct,
+        minTimesObtained,
+      );
+    }
+
+    function updateFileSelectionStatus() {
+      const input = document.getElementById("runFilesInput");
+      const status = document.getElementById("fileSelectionStatus");
+      const files = Array.from(input.files || []);
+
+      if (files.length === 0) {
+        status.textContent =
+          "No .run files selected. Analyze Runs will use the default save folder.";
+        return;
+      }
+
+      status.textContent = `${files.length} .run file(s) selected. Analyze Runs will use the uploaded files.`;
+    }
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return "";
+
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function getClassCellStyle(classId) {
+      const normalized = String(classId || "").toLowerCase();
+
+      console.log(
+        "getClassCellStyle called with:",
+        classId,
+        "normalized:",
+        normalized,
+      );
+
+      let bg = "#f5f5f5";
+      let text = "#111";
+
+      switch (normalized) {
+        case "ironclad":
+          bg = "#f4b6b6";
+          console.log("Ironclad style applied");
+          break;
+        case "silent":
+          bg = "#bde7c4";
+          console.log("Silent style applied");
+          break;
+        case "defect":
+          bg = "#b9d9f7";
+          console.log("Defect style applied");
+          break;
+        case "necrobinder":
+          bg = "#d8c2f0";
+          console.log("Necrobinder style applied");
+          break;
+        case "regent":
+          bg = "#f3d6a4";
+          console.log("Regent style applied");
+          break;
+        case "colorless":
+        case "shared":
+          bg = "#dddddd";
+          console.log("Neutral style applied");
+          break;
+        default:
+          console.log("No class match for:", normalized);
+          break;
+      }
+
+      return `background-color: ${bg}; color: ${text}; font-weight: 600;`;
+    }
+
+    function normalizeCardClassForFilter(cardClass) {
+      const normalized = String(cardClass || "").toLowerCase();
+
+      switch (normalized) {
+        case "ironclad":
+        case "silent":
+        case "defect":
+        case "necrobinder":
+        case "regent":
+          return normalized;
+        default:
+          return "other";
+      }
+    }
+
+    function formatCardClassLabel(cardClassKey) {
+      switch (cardClassKey) {
+        case "ironclad":
+          return "Ironclad";
+        case "silent":
+          return "Silent";
+        case "defect":
+          return "Defect";
+        case "necrobinder":
+          return "Necrobinder";
+        case "regent":
+          return "Regent";
+        case "other":
+          return "Other";
+        default:
+          return cardClassKey;
+      }
+    }
+
+    function getCardClassButtonStyle(cardClassKey, isActive) {
+      const normalized = String(cardClassKey || "").toLowerCase();
+      let bg = "#dddddd";
+      let text = "#111";
+      let border = "#999";
+
+      switch (normalized) {
+        case "ironclad":
+          bg = "#f4b6b6";
+          border = "#cc8f8f";
+          break;
+        case "silent":
+          bg = "#bde7c4";
+          border = "#8fbc99";
+          break;
+        case "defect":
+          bg = "#b9d9f7";
+          border = "#88b3d8";
+          break;
+        case "necrobinder":
+          bg = "#d8c2f0";
+          border = "#ab95c8";
+          break;
+        case "regent":
+          bg = "#f3d6a4";
+          border = "#caa96f";
+          break;
+        case "other":
+          bg = "#dddddd";
+          border = "#aaaaaa";
+          break;
+      }
+
+      const opacity = isActive ? "1" : "0.45";
+
+      return `
+      background-color: ${bg};
+      color: ${text};
+      border: 1px solid ${border};
+      border-radius: 6px;
+      padding: 6px 10px;
+      margin-right: 6px;
+      margin-bottom: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      opacity: ${opacity};
+    `;
+    }
+
+    function deriveCardClassFilters(cards) {
+      const classSet = new Set();
+
+      for (const card of cards) {
+        classSet.add(normalizeCardClassForFilter(card.cardClass));
+      }
+
+      const preferredOrder = [
+        "ironclad",
+        "silent",
+        "defect",
+        "necrobinder",
+        "regent",
+        "other",
+      ];
+
+      return preferredOrder.filter((key) => classSet.has(key));
+    }
+
+    function renderCardClassFilterControls(cards) {
+      const container = document.getElementById("cardClassFilterControls");
+
+      knownCardClasses = deriveCardClassFilters(cards);
+
+      if (activeCardClassFilters.size === 0) {
+        activeCardClassFilters = new Set(knownCardClasses);
+      } else {
+        activeCardClassFilters = new Set(
+          [...activeCardClassFilters].filter((key) =>
+            knownCardClasses.includes(key),
+          ),
+        );
+
+        for (const key of knownCardClasses) {
+          if (
+            !activeCardClassFilters.has(key) &&
+            activeCardClassFilters.size === 0
+          ) {
+            activeCardClassFilters.add(key);
+          }
+        }
+
+        if (activeCardClassFilters.size === 0) {
+          activeCardClassFilters = new Set(knownCardClasses);
+        }
+      }
+
+      const buttonsHtml = knownCardClasses
+        .map((cardClassKey) => {
+          const isActive = activeCardClassFilters.has(cardClassKey);
+
+          return `
+          <button
+            type="button"
+            data-card-class-filter="${cardClassKey}"
+            style="${getCardClassButtonStyle(cardClassKey, isActive)}"
+          >
+            ${formatCardClassLabel(cardClassKey)}
+          </button>
+        `;
+        })
+        .join("");
+
+      container.innerHTML = `
+      <div style="margin-bottom: 10px;">
+        ${buttonsHtml}
+      </div>
+    `;
+
+      container
+        .querySelectorAll("[data-card-class-filter]")
+        .forEach((button) => {
+          button.addEventListener("click", () => {
+            const cardClassKey = button.getAttribute("data-card-class-filter");
+
+            if (activeCardClassFilters.has(cardClassKey)) {
+              activeCardClassFilters.delete(cardClassKey);
+            } else {
+              activeCardClassFilters.add(cardClassKey);
+            }
+
+            applyTimesObtainedFilter();
+          });
+        });
+    }
+    async function loadAnalysis() {
+      try {
+        const formData = new FormData();
+        const runFilesInput = document.getElementById("runFilesInput");
+        const selectedFiles = Array.from(runFilesInput.files || []);
+
+        for (const file of selectedFiles) {
+          formData.append("runFiles", file);
+        }
+
+        const response = await fetch("/analyze", {
+          method: "POST",
+          body: formData,
+        });
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error("Analyze request failed:", response.status, errorText);
+          throw new Error(
+            `Analyze request failed with status ${response.status}`,
+          );
+        }
+
+        const analysisResult = await response.json();
+        latestAnalysisResult = analysisResult;
+
+        const overallWinPct = analysisResult.winsAndLosses.winRate * 100;
+        const minTimesObtained = getMinTimesObtainedFilter();
+
+        renderSummary(analysisResult.summary);
+        renderWinsAndLosses(analysisResult.winsAndLosses);
+        renderRunsByCharacter(analysisResult.runsByCharacter, overallWinPct);
+        renderRelicStats(
+          analysisResult.relicStats,
+          overallWinPct,
+          minTimesObtained,
+        );
+        renderCardClassFilterControls(analysisResult.cardStats.cards);
+
+        const effectiveCardBaselineWinPct = getEffectiveCardBaselineWinPct();
+
+        renderCardStats(
+          analysisResult.cardStats,
+          effectiveCardBaselineWinPct,
+          minTimesObtained,
+        );
+      } catch (error) {
+        document.getElementById("summaryBlock").textContent =
+          "Failed to load analysis.";
+        console.error(error);
+      }
+    }
+
+    function getWinRateStyle(percent, averageWinPct) {
+      const clampedPercent = Math.max(0, Math.min(100, percent));
+      const clampedAverage = Math.max(0, Math.min(100, averageWinPct));
+
+      let intensity = 0;
+      let red = 255;
+      let green = 255;
+      let blue = 255;
+
+      if (clampedPercent > clampedAverage) {
+        const distanceAboveAverage = clampedPercent - clampedAverage;
+        const maxPossibleAboveAverage = 100 - clampedAverage;
+
+        intensity =
+          maxPossibleAboveAverage === 0
+            ? 0
+            : distanceAboveAverage / maxPossibleAboveAverage;
+
+        red = Math.round(255 * (1 - intensity));
+        blue = Math.round(255 * (1 - intensity));
+      } else if (clampedPercent < clampedAverage) {
+        const distanceBelowAverage = clampedAverage - clampedPercent;
+        const maxPossibleBelowAverage = clampedAverage;
+
+        intensity =
+          maxPossibleBelowAverage === 0
+            ? 0
+            : distanceBelowAverage / maxPossibleBelowAverage;
+
+        green = Math.round(255 * (1 - intensity));
+        blue = Math.round(255 * (1 - intensity));
+      }
+
+      return `background-color: rgb(${red}, ${green}, ${blue}); color: #111; font-weight: 600;`;
+    }
+
+    function getEffectiveCardBaselineWinPct() {
+      if (!latestAnalysisResult) {
+        return 0;
+      }
+
+      const overallWinPct = latestAnalysisResult.winsAndLosses.winRate * 100;
+      const activeFilters = [...activeCardClassFilters];
+
+      if (activeFilters.length !== 1) {
+        return overallWinPct;
+      }
+
+      const onlyActiveFilter = activeFilters[0];
+
+      if (onlyActiveFilter === "other") {
+        return overallWinPct;
+      }
+
+      const characterKey = `CHARACTER.${onlyActiveFilter.toUpperCase()}`;
+      const characterStats =
+        latestAnalysisResult.runsByCharacter?.counts?.[characterKey];
+
+      if (!characterStats || typeof characterStats.winRate !== "number") {
+        return overallWinPct;
+      }
+
+      return characterStats.winRate * 100;
+    }
+
+    function getMinTimesObtainedFilter() {
+      const input = document.getElementById("minObtainedInput");
+      const parsed = Number.parseInt(input.value, 10);
+
+      if (!Number.isFinite(parsed)) {
+        input.value = "5";
+        return 5;
+      }
+
+      const clamped = Math.max(0, Math.min(999, parsed));
+      input.value = String(clamped);
+      return clamped;
+    }
+
+    function applyTimesObtainedFilter() {
+      if (!latestAnalysisResult) {
+        return;
+      }
+
+      const overallWinPct = latestAnalysisResult.winsAndLosses.winRate * 100;
+      const minTimesObtained = getMinTimesObtainedFilter();
+
+      renderRelicStats(
+        latestAnalysisResult.relicStats,
+        overallWinPct,
+        minTimesObtained,
+      );
+      renderCardClassFilterControls(latestAnalysisResult.cardStats.cards);
+
+      const effectiveCardBaselineWinPct = getEffectiveCardBaselineWinPct();
+
+      renderCardStats(
+        latestAnalysisResult.cardStats,
+        effectiveCardBaselineWinPct,
+        minTimesObtained,
+      );
+    }
+
+    function renderSummary(summary) {
+      document.getElementById("summaryBlock").innerHTML = `
+      <table>
+        <tbody>
+          <tr>
+            <th>Total Files Found</th>
+            <td>${summary.totalFilesFound}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    }
+
+    function stripPrefix(value) {
+      if (!value || typeof value !== "string") return value;
+
+      return value
+        .replace(/^CHARACTER\./, "")
+        .replace(/^RELIC\./, "")
+        .replace(/^CARD\./, "");
+    }
+
+    function stripCharacterPrefix(id) {
+      return id?.replace(/^CHARACTER\./, "");
+    }
+
+    function stripRelicPrefix(id) {
+      return id?.replace(/^RELIC\./, "");
+    }
+
+    function stripCardPrefix(id) {
+      return id?.replace(/^CARD\./, "");
+    }
+
+    function renderWinsAndLosses(data) {
+      document.getElementById("winsBlock").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Wins</th>
+            <th>Losses</th>
+            <th>Resolved Runs</th>
+            <th>Skipped</th>
+            <th>Win Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${data.wins}</td>
+            <td>${data.losses}</td>
+            <td>${data.totalResolvedRuns}</td>
+            <td>${data.skipped}</td>
+<td style="${getWinRateStyle(data.winRate * 100, data.winRate * 100)}">
+  ${(data.winRate * 100).toFixed(2)}%
+</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    }
+
+    function renderRunsByCharacter(data, averageWinPct) {
+      const rows = Object.entries(data.counts)
+        .sort((a, b) => b[1].total - a[1].total)
+        .map(([characterId, stats]) => {
+          const normalizedClass = stripPrefix(characterId).toLowerCase();
+          const classStyle = getClassCellStyle(normalizedClass);
+
+          return `
+    <tr>
+      <td style="${classStyle}">
+        ${stripPrefix(characterId)}
+      </td>
+      <td style="${classStyle}">
+        ${stats.total}
+      </td>
+      <td style="${classStyle}">
+        ${stats.wins}
+      </td>
+      <td style="${getWinRateStyle(stats.winRate * 100, averageWinPct)}">
+        ${(stats.winRate * 100).toFixed(2)}%
+      </td>
+    </tr>
+  `;
+        })
+        .join("");
+
+      document.getElementById("charactersBlock").innerHTML = `
+      <p>Skipped: ${data.skipped}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Character</th>
+            <th>Total Runs</th>
+            <th>Wins</th>
+            <th>Win Rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows || `<tr><td colspan="4">No character data found.</td></tr>`}
+        </tbody>
+      </table>
+    `;
+    }
+
+    function renderRelicStats(data, averageWinPct, minTimesObtained = 0) {
+      if (!relicsVisible) {
+        document.getElementById("relicsBlock").innerHTML = `
+    <p>Relics are hidden.</p>
+  `;
+        return;
+      }
+      const rows = data.relics
+        .filter((relic) => relic.timesObtained >= minTimesObtained)
+        .map((relic) => {
+          const classStyle = getClassCellStyle(relic.relicClass);
+
+          return `
+          <tr>
+            <td style="${classStyle}">
+              ${stripPrefix(relic.relicName)}
+            </td>
+            <td style="${classStyle}">
+              ${relic.timesObtained}
+            </td>
+            <td style="${classStyle}">
+              ${relic.timesObtainedInAWinningRun}
+            </td>
+            <td style="${getWinRateStyle(relic.winPct, averageWinPct)}">
+              ${relic.winPct.toFixed(2)}%
+            </td>
+          </tr>
+        `;
+        })
+        .join("");
+
+      document.getElementById("relicsBlock").innerHTML = `
+      <p>Skipped: ${data.skipped}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Relic</th>
+            <th>Times Obtained</th>
+            <th>Times in Winning Runs</th>
+            <th>Win %</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows || `<tr><td colspan="4">No relics found at or above the current minimum times obtained filter.</td></tr>`}        </tbody>
+      </table>
+    `;
+    }
+
+    function renderCardStats(data, averageWinPct, minTimesObtained = 0) {
+      const rows = data.cards
+        .filter((card) => card.timesObtained >= minTimesObtained)
+        .filter((card) =>
+          activeCardClassFilters.has(
+            normalizeCardClassForFilter(card.cardClass),
+          ),
+        )
+        .map((card) => {
+          const classStyle = getClassCellStyle(card.cardClass);
+
+          return `
+          <tr>
+            <td style="${classStyle}">
+              ${stripPrefix(card.cardName)}
+            </td>
+            <td style="${classStyle}">
+              ${card.timesObtained}
+            </td>
+            <td style="${classStyle}">
+              ${card.timesObtainedInAWinningRun}
+            </td>
+            <td style="${getWinRateStyle(card.winPct, averageWinPct)}">
+              ${card.winPct.toFixed(2)}%
+            </td>
+          </tr>
+        `;
+        })
+        .join("");
+
+      document.getElementById("cardsBlock").innerHTML = `
+      <p>Skipped: ${data.skipped}</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Card</th>
+            <th>Times Obtained</th>
+            <th>Times in Winning Runs</th>
+            <th>Win %</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows || `<tr><td colspan="4">No cards match the current filters.</td></tr>`}
+        </tbody>
+      </table>
+    `;
+    }
+    updateFileSelectionStatus();
+  </script>
+</main>
