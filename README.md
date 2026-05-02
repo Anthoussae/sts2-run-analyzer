@@ -17,7 +17,6 @@ Before installing, make sure you have the following installed:
 
 - Node.js (version 16 or higher recommended)
 - npm (comes bundled with Node.js)
-- Git (optional, but recommended for cloning the repository)
 
 You can verify your installation by running:
 
