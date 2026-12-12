@@ -158,125 +158,61 @@
         .replace(/'/g, "&#39;");
     }
 
-    function getClassCellStyle(classId) {
+    // One entry per playable character. To support a new hero, add a line
+    // here; the colours, filter buttons and labels all read from this table.
+    const CLASS_CONFIG = {
+      ironclad: { label: "Ironclad", bg: "#f4b6b6", border: "#cc8f8f" },
+      silent: { label: "Silent", bg: "#bde7c4", border: "#8fbc99" },
+      defect: { label: "Defect", bg: "#b9d9f7", border: "#88b3d8" },
+      necrobinder: { label: "Necrobinder", bg: "#d8c2f0", border: "#ab95c8" },
+      regent: { label: "Regent", bg: "#f3d6a4", border: "#caa96f" },
+      fool: { label: "Fool", bg: "#f6ee8c", border: "#c8bf5a" },
+    };
+
+    const OTHER_CLASS_STYLE = { label: "Other", bg: "#dddddd", border: "#aaaaaa" };
+
+    function getClassConfig(classId) {
       const normalized = String(classId || "").toLowerCase();
 
-      console.log(
-        "getClassCellStyle called with:",
-        classId,
-        "normalized:",
-        normalized,
-      );
+      return Object.hasOwn(CLASS_CONFIG, normalized)
+        ? CLASS_CONFIG[normalized]
+        : null;
+    }
+
+    function getClassCellStyle(classId) {
+      const normalized = String(classId || "").toLowerCase();
+      const classConfig = getClassConfig(normalized);
 
       let bg = "#f5f5f5";
-      let text = "#111";
 
-      switch (normalized) {
-        case "ironclad":
-          bg = "#f4b6b6";
-          console.log("Ironclad style applied");
-          break;
-        case "silent":
-          bg = "#bde7c4";
-          console.log("Silent style applied");
-          break;
-        case "defect":
-          bg = "#b9d9f7";
-          console.log("Defect style applied");
-          break;
-        case "necrobinder":
-          bg = "#d8c2f0";
-          console.log("Necrobinder style applied");
-          break;
-        case "regent":
-          bg = "#f3d6a4";
-          console.log("Regent style applied");
-          break;
-        case "colorless":
-        case "shared":
-          bg = "#dddddd";
-          console.log("Neutral style applied");
-          break;
-        default:
-          console.log("No class match for:", normalized);
-          break;
+      if (classConfig) {
+        bg = classConfig.bg;
+      } else if (normalized === "colorless" || normalized === "shared") {
+        bg = "#dddddd";
       }
 
-      return `background-color: ${bg}; color: ${text}; font-weight: 600;`;
+      return `background-color: ${bg}; color: #111; font-weight: 600;`;
     }
 
     function normalizeCardClassForFilter(cardClass) {
       const normalized = String(cardClass || "").toLowerCase();
 
-      switch (normalized) {
-        case "ironclad":
-        case "silent":
-        case "defect":
-        case "necrobinder":
-        case "regent":
-          return normalized;
-        default:
-          return "other";
-      }
+      return getClassConfig(normalized) ? normalized : "other";
     }
 
     function formatCardClassLabel(cardClassKey) {
-      switch (cardClassKey) {
-        case "ironclad":
-          return "Ironclad";
-        case "silent":
-          return "Silent";
-        case "defect":
-          return "Defect";
-        case "necrobinder":
-          return "Necrobinder";
-        case "regent":
-          return "Regent";
-        case "other":
-          return "Other";
-        default:
-          return cardClassKey;
-      }
+      if (cardClassKey === "other") return OTHER_CLASS_STYLE.label;
+
+      return getClassConfig(cardClassKey)?.label || cardClassKey;
     }
 
     function getCardClassButtonStyle(cardClassKey, isActive) {
-      const normalized = String(cardClassKey || "").toLowerCase();
-      let bg = "#dddddd";
-      let text = "#111";
-      let border = "#999";
-
-      switch (normalized) {
-        case "ironclad":
-          bg = "#f4b6b6";
-          border = "#cc8f8f";
-          break;
-        case "silent":
-          bg = "#bde7c4";
-          border = "#8fbc99";
-          break;
-        case "defect":
-          bg = "#b9d9f7";
-          border = "#88b3d8";
-          break;
-        case "necrobinder":
-          bg = "#d8c2f0";
-          border = "#ab95c8";
-          break;
-        case "regent":
-          bg = "#f3d6a4";
-          border = "#caa96f";
-          break;
-        case "other":
-          bg = "#dddddd";
-          border = "#aaaaaa";
-          break;
-      }
-
+      const { bg, border } = getClassConfig(cardClassKey) || OTHER_CLASS_STYLE;
       const opacity = isActive ? "1" : "0.45";
 
       return `
       background-color: ${bg};
-      color: ${text};
+      color: #111;
       border: 1px solid ${border};
       border-radius: 6px;
       padding: 6px 10px;
@@ -295,14 +231,7 @@
         classSet.add(normalizeCardClassForFilter(card.cardClass));
       }
 
-      const preferredOrder = [
-        "ironclad",
-        "silent",
-        "defect",
-        "necrobinder",
-        "regent",
-        "other",
-      ];
+      const preferredOrder = [...Object.keys(CLASS_CONFIG), "other"];
 
       return preferredOrder.filter((key) => classSet.has(key));
     }

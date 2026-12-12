@@ -1,16 +1,6 @@
-const fs = require("fs/promises");
+const { fetchMerged } = require("./fetch-codex");
 
-async function main() {
-  const res = await fetch("https://spire-codex.com/api/relics");
-  const data = await res.json();
-
-  console.log("Total relics:", data.length);
-
-  for (let i = 0; i < Math.min(5, data.length); i++) {
-    console.log(data[i].name, "-", data[i].rarity);
-  }
-
-  await fs.writeFile("relics.json", JSON.stringify(data, null, 2));
-}
-
-main();
+fetchMerged("relics", "relics.json", "pool").catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

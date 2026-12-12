@@ -13,10 +13,10 @@ This application runs entirely on your machine and allows you to upload and anal
 
 ## Requirements
 
-Before installing, make sure you have the following installed:
+Before installing, ensure you have the following:
 
 - Node.js (version 16 or higher recommended)
-- npm (comes bundled with Node.js)
+- npm (included with Node.js)
 
 You can verify your installation by running:
 
