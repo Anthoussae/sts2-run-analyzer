@@ -19,6 +19,23 @@ function normalizeRelicId(id) {
   return id.replace(/^RELIC\./, "").toLowerCase();
 }
 
+const IMAGE_HOST = "https://spire-codex.com";
+
+// Image paths in the bundled data are either absolute or relative to the
+// site they were downloaded from.
+function toAbsoluteImageUrl(url) {
+  if (!url || typeof url !== "string") return null;
+  return url.startsWith("/") ? IMAGE_HOST + url : url;
+}
+
+function formatCardCost(cardMeta) {
+  if (!cardMeta) return null;
+  if (cardMeta.is_x_cost) return "X";
+  // Unplayable cards are stored with a negative cost.
+  if (typeof cardMeta.cost !== "number" || cardMeta.cost < 0) return null;
+  return cardMeta.cost;
+}
+
 const cardLookup = Object.fromEntries(
   cardsData.map((card) => [normalizeCardId(card.id), card]),
 );
@@ -135,6 +152,8 @@ function countRelicStats(parsedRuns) {
           relicName: relicMeta?.name || relicId,
           relicClass: relicMeta?.pool || null,
           relicRarity: relicMeta?.rarity || null,
+          imageUrl: toAbsoluteImageUrl(relicMeta?.image_url),
+          description: relicMeta?.description || null,
           timesObtained: 0,
           timesObtainedInAWinningRun: 0,
         };
@@ -206,6 +225,12 @@ function countCardStats(parsedRuns) {
           cardClass: cardMeta?.color || null,
           cardType: cardMeta?.type || null,
           cardRarity: cardMeta?.rarity || null,
+          cardCost: formatCardCost(cardMeta),
+          // Full rendered card. Missing for some cards, in which case the
+          // page falls back to the art plus the description text.
+          imageUrl: toAbsoluteImageUrl(cardMeta?.image_url_card),
+          artUrl: toAbsoluteImageUrl(cardMeta?.image_url),
+          description: cardMeta?.description || null,
           timesObtained: 0,
           timesObtainedInAWinningRun: 0,
         };

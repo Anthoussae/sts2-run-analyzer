@@ -60,6 +60,8 @@
     <div id="cardsBlock"></div>
   </section>
 
+  <div id="hoverTip" hidden></div>
+
   <script>
     document
       .getElementById("analyzeBtn")
@@ -576,7 +578,7 @@
 
           return `
           <tr>
-            <td style="${classStyle}">
+            <td style="${classStyle}" data-tip="relic" data-tip-id="${escapeHtml(relic.relicId)}">
               ${stripPrefix(relic.relicName)}
             </td>
             <td style="${classStyle}">
@@ -623,7 +625,7 @@
 
           return `
           <tr>
-            <td style="${classStyle}">
+            <td style="${classStyle}" data-tip="card" data-tip-id="${escapeHtml(card.cardId)}">
               ${stripPrefix(card.cardName)}
             </td>
             <td style="${classStyle}">
@@ -657,6 +659,187 @@
       </table>
     `;
     }
+    // ---- Hover tooltips for card and relic names ----
+    // Images are loaded from the web only when a name is hovered. If an
+    // image cannot be loaded (no render for that card yet, or no internet),
+    // the tooltip falls back to the description text.
+
+    const TIP_DELAY_MS = 150;
+    const TIP_OFFSET_PX = 16;
+
+    let tipTimer = null;
+    let tipCell = null;
+    let tipPoint = { x: 0, y: 0 };
+
+    function formatDescription(text) {
+      if (!text) return "";
+
+      return String(text)
+        .replace(/(\d)\[energy:\d+\]/gi, "$1 Energy")
+        .replace(/\[energy:(\d+)\]/gi, "$1 Energy")
+        .replace(/(\d)\[star:\d+\]/gi, "$1 Star")
+        .replace(/\[star:(\d+)\]/gi, "$1 Star")
+        .replace(/\[\/?[a-z]+\]/gi, "");
+    }
+
+    function findTipItem(kind, id) {
+      if (!latestAnalysisResult) return null;
+
+      if (kind === "card") {
+        return (
+          latestAnalysisResult.cardStats.cards.find(
+            (card) => card.cardId === id,
+          ) || null
+        );
+      }
+
+      return (
+        latestAnalysisResult.relicStats.relics.find(
+          (relic) => relic.relicId === id,
+        ) || null
+      );
+    }
+
+    function addTipLine(parent, className, text) {
+      if (!text) return;
+
+      const line = document.createElement("div");
+      line.className = className;
+      line.textContent = text;
+      parent.appendChild(line);
+    }
+
+    function positionTip() {
+      const tip = document.getElementById("hoverTip");
+      if (tip.hidden) return;
+
+      const margin = 8;
+      const width = tip.offsetWidth;
+      const height = tip.offsetHeight;
+
+      let left = tipPoint.x + TIP_OFFSET_PX;
+      if (left + width + margin > window.innerWidth) {
+        left = tipPoint.x - TIP_OFFSET_PX - width;
+      }
+
+      let top = tipPoint.y + TIP_OFFSET_PX;
+      if (top + height + margin > window.innerHeight) {
+        top = window.innerHeight - height - margin;
+      }
+
+      tip.style.left = `${Math.max(margin, left)}px`;
+      tip.style.top = `${Math.max(margin, top)}px`;
+    }
+
+    function showTip(cell) {
+      const kind = cell.getAttribute("data-tip");
+      const item = findTipItem(kind, cell.getAttribute("data-tip-id"));
+      if (!item) return;
+
+      const isCard = kind === "card";
+      const tip = document.getElementById("hoverTip");
+
+      const textBlock = document.createElement("div");
+      textBlock.className = "tip-text";
+
+      addTipLine(
+        textBlock,
+        "tip-name",
+        stripPrefix(isCard ? item.cardName : item.relicName),
+      );
+
+      const metaParts = isCard
+        ? [
+            item.cardCost === null || item.cardCost === undefined
+              ? null
+              : `Cost ${item.cardCost}`,
+            item.cardType,
+            item.cardRarity,
+          ]
+        : [item.relicRarity];
+
+      addTipLine(textBlock, "tip-meta", metaParts.filter(Boolean).join(" · "));
+      addTipLine(textBlock, "tip-description", formatDescription(item.description));
+
+      // Cards try the full rendered card first, then the art on its own.
+      // The full render already includes the card text, so the text block
+      // is hidden once it has loaded.
+      const imageSources = (isCard ? [item.imageUrl, item.artUrl] : [item.imageUrl])
+        .filter(Boolean);
+      const fullRenderUrl = isCard ? item.imageUrl : null;
+
+      const image = document.createElement("img");
+      image.alt = "";
+      image.hidden = true;
+
+      let sourceIndex = 0;
+
+      image.addEventListener("load", () => {
+        image.hidden = false;
+        textBlock.hidden =
+          Boolean(fullRenderUrl) && imageSources[sourceIndex] === fullRenderUrl;
+        positionTip();
+      });
+
+      image.addEventListener("error", () => {
+        sourceIndex++;
+
+        if (sourceIndex < imageSources.length) {
+          image.src = imageSources[sourceIndex];
+        } else {
+          image.remove();
+          positionTip();
+        }
+      });
+
+      tip.className = isCard ? "card-tip" : "relic-tip";
+      tip.replaceChildren(image, textBlock);
+      tip.hidden = false;
+      positionTip();
+
+      if (imageSources.length > 0) {
+        image.src = imageSources[0];
+      } else {
+        image.remove();
+      }
+    }
+
+    function hideTip() {
+      clearTimeout(tipTimer);
+      tipTimer = null;
+      tipCell = null;
+
+      const tip = document.getElementById("hoverTip");
+      tip.hidden = true;
+      tip.replaceChildren();
+    }
+
+    function registerTipEvents(container) {
+      container.addEventListener("mouseover", (event) => {
+        const cell = event.target.closest("[data-tip]");
+
+        if (cell === tipCell) return;
+
+        hideTip();
+        if (!cell) return;
+
+        tipCell = cell;
+        tipPoint = { x: event.clientX, y: event.clientY };
+        tipTimer = setTimeout(() => showTip(cell), TIP_DELAY_MS);
+      });
+
+      container.addEventListener("mousemove", (event) => {
+        tipPoint = { x: event.clientX, y: event.clientY };
+        positionTip();
+      });
+
+      container.addEventListener("mouseleave", hideTip);
+    }
+
+    registerTipEvents(document.getElementById("cardsBlock"));
+    registerTipEvents(document.getElementById("relicsBlock"));
+    window.addEventListener("scroll", hideTip, { passive: true });
+
     updateFileSelectionStatus();
   </script>
 </main>

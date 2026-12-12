@@ -86,3 +86,55 @@ tbody tr:nth-child(even) td {
 td[style*="background-color"] {
   border-radius: 4px;
 }
+
+#hoverTip {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  box-sizing: border-box;
+  max-width: 300px;
+  padding: 10px;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  font-size: 14px;
+}
+
+#hoverTip[hidden],
+#hoverTip [hidden] {
+  display: none;
+}
+
+#hoverTip img {
+  display: block;
+  margin: 0 auto;
+}
+
+#hoverTip.card-tip img {
+  width: 260px;
+  height: auto;
+}
+
+#hoverTip.relic-tip img {
+  width: 96px;
+  height: 96px;
+}
+
+#hoverTip img + .tip-text {
+  margin-top: 8px;
+}
+
+#hoverTip .tip-name {
+  font-weight: 600;
+}
+
+#hoverTip .tip-meta {
+  margin-top: 2px;
+  color: #666;
+  font-size: 12px;
+}
+
+#hoverTip .tip-description {
+  margin-top: 6px;
+  white-space: pre-line;
+}
