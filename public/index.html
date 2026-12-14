@@ -32,6 +32,7 @@
 
   <section id="filtersSection">
     <h2>Filters</h2>
+    <div id="difficultyFilterControls"></div>
     <label for="minObtainedInput">Minimum Times Obtained:</label>
     <input
       id="minObtainedInput"
@@ -81,7 +82,12 @@
 
     let latestAnalysisResult = null;
     let activeCardClassFilters = new Set();
+    let hiddenCardClassFilters = new Set();
     let knownCardClasses = [];
+    // Difficulty keys to include, or null for every difficulty.
+    let activeDifficultyKeys = null;
+    let knownDifficulties = [];
+    let analysisRequestCounter = 0;
     let relicsVisible = true;
     let instructionsVisible = false;
 
@@ -243,28 +249,22 @@
 
       knownCardClasses = deriveCardClassFilters(cards);
 
-      if (activeCardClassFilters.size === 0) {
-        activeCardClassFilters = new Set(knownCardClasses);
-      } else {
-        activeCardClassFilters = new Set(
-          [...activeCardClassFilters].filter((key) =>
-            knownCardClasses.includes(key),
-          ),
-        );
+      // The switched-off classes are what is remembered, so a class that
+      // drops out of the data under a difficulty filter is shown again
+      // when it comes back. Switching every class off resets to all on.
+      let visibleCardClasses = knownCardClasses.filter(
+        (key) => !hiddenCardClassFilters.has(key),
+      );
 
+      if (visibleCardClasses.length === 0) {
         for (const key of knownCardClasses) {
-          if (
-            !activeCardClassFilters.has(key) &&
-            activeCardClassFilters.size === 0
-          ) {
-            activeCardClassFilters.add(key);
-          }
+          hiddenCardClassFilters.delete(key);
         }
 
-        if (activeCardClassFilters.size === 0) {
-          activeCardClassFilters = new Set(knownCardClasses);
-        }
+        visibleCardClasses = knownCardClasses;
       }
+
+      activeCardClassFilters = new Set(visibleCardClasses);
 
       const buttonsHtml = knownCardClasses
         .map((cardClassKey) => {
@@ -295,16 +295,121 @@
             const cardClassKey = button.getAttribute("data-card-class-filter");
 
             if (activeCardClassFilters.has(cardClassKey)) {
-              activeCardClassFilters.delete(cardClassKey);
+              hiddenCardClassFilters.add(cardClassKey);
             } else {
-              activeCardClassFilters.add(cardClassKey);
+              hiddenCardClassFilters.delete(cardClassKey);
             }
 
             applyTimesObtainedFilter();
           });
         });
     }
+
+    // ---- Difficulty filter: ascension 0 to 10, then Dread ----
+    // The server recalculates every table from the runs at the selected
+    // difficulties, so changing the selection re-runs the analysis.
+
+    function isDifficultyActive(difficultyKey) {
+      return (
+        activeDifficultyKeys === null || activeDifficultyKeys.has(difficultyKey)
+      );
+    }
+
+    function setActiveDifficulties(difficultyKeys) {
+      const selected = new Set(difficultyKeys);
+      const everyDifficultySelected = knownDifficulties.every((difficulty) =>
+        selected.has(difficulty.key),
+      );
+
+      // "All" is stored as null so difficulties that appear in later runs
+      // are included automatically.
+      activeDifficultyKeys = everyDifficultySelected ? null : selected;
+
+      renderDifficultyFilterControls(knownDifficulties);
+      loadAnalysis();
+    }
+
+    function renderDifficultyFilterControls(difficulties) {
+      const container = document.getElementById("difficultyFilterControls");
+
+      knownDifficulties = Array.isArray(difficulties) ? difficulties : [];
+
+      if (knownDifficulties.length === 0) {
+        container.innerHTML = "";
+        return;
+      }
+
+      const buttonsHtml = knownDifficulties
+        .map((difficulty) => {
+          const inactiveClass = isDifficultyActive(difficulty.key)
+            ? ""
+            : " inactive";
+
+          return `
+          <button
+            type="button"
+            class="difficulty-button${inactiveClass}"
+            data-difficulty-filter="${escapeHtml(difficulty.key)}"
+            title="${difficulty.runs} runs, ${difficulty.wins} wins"
+          >
+            ${escapeHtml(difficulty.label)}
+            <span class="difficulty-count">${difficulty.runs}</span>
+          </button>
+        `;
+        })
+        .join("");
+
+      container.innerHTML = `
+      <div class="difficulty-filter">
+        <span class="difficulty-filter-label">Difficulty:</span>
+        ${buttonsHtml}
+        <button type="button" class="difficulty-button difficulty-shortcut" data-difficulty-shortcut="all">All</button>
+        <button type="button" class="difficulty-button difficulty-shortcut" data-difficulty-shortcut="none">None</button>
+      </div>
+    `;
+
+      container
+        .querySelectorAll("[data-difficulty-filter]")
+        .forEach((button) => {
+          button.addEventListener("click", () => {
+            const difficultyKey = button.getAttribute("data-difficulty-filter");
+            const selected = new Set(
+              knownDifficulties
+                .map((difficulty) => difficulty.key)
+                .filter(isDifficultyActive),
+            );
+
+            if (selected.has(difficultyKey)) {
+              selected.delete(difficultyKey);
+            } else {
+              selected.add(difficultyKey);
+            }
+
+            setActiveDifficulties(selected);
+          });
+        });
+
+      container
+        .querySelectorAll("[data-difficulty-shortcut]")
+        .forEach((button) => {
+          button.addEventListener("click", () => {
+            const selectAll =
+              button.getAttribute("data-difficulty-shortcut") === "all";
+
+            setActiveDifficulties(
+              selectAll
+                ? knownDifficulties.map((difficulty) => difficulty.key)
+                : [],
+            );
+          });
+        });
+    }
+
     async function loadAnalysis() {
+      // Only the most recent request is allowed to update the page, so
+      // quick clicks on the difficulty buttons cannot show stale results.
+      const requestId = ++analysisRequestCounter;
+
       try {
         const formData = new FormData();
         const runFilesInput = document.getElementById("runFilesInput");
@@ -312,6 +417,13 @@
 
         for (const file of selectedFiles) {
           formData.append("runFiles", file);
+        }
+
+        if (activeDifficultyKeys !== null) {
+          formData.append(
+            "difficulties",
+            JSON.stringify([...activeDifficultyKeys]),
+          );
         }
 
         const response = await fetch("/analyze", {
@@ -327,7 +439,11 @@
         }
 
         const analysisResult = await response.json();
+
+        if (requestId !== analysisRequestCounter) return;
+
         latestAnalysisResult = analysisResult;
+        renderDifficultyFilterControls(analysisResult.difficulties);
 
         const overallWinPct = analysisResult.winsAndLosses.winRate * 100;
         const minTimesObtained = getMinTimesObtainedFilter();
@@ -350,6 +466,8 @@
           minTimesObtained,
         );
       } catch (error) {
+        if (requestId !== analysisRequestCounter) return;
+
         document.getElementById("summaryBlock").textContent =
           "Failed to load analysis.";
         console.error(error);
@@ -466,6 +584,10 @@
           <tr>
             <th>Total Files Found</th>
             <td>${summary.totalFilesFound}</td>
+          </tr>
+          <tr>
+            <th>Runs at Selected Difficulties</th>
+            <td>${summary.runsAnalyzed}</td>
           </tr>
         </tbody>
       </table>

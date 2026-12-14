@@ -50,8 +50,25 @@ function validateRunsFolderPath(folderPath) {
   return { ok: true };
 }
 
+// The page sends the selected difficulties as a JSON array in a form field.
+// Returns null (meaning "all runs") when the field is absent or malformed.
+function readDifficultyKeys(body) {
+  if (!body || typeof body.difficulties !== "string") return null;
+
+  try {
+    const parsed = JSON.parse(body.difficulties);
+
+    return Array.isArray(parsed)
+      ? parsed.filter((key) => typeof key === "string")
+      : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 app.post("/analyze", upload.array("runFiles"), (req, res) => {
   const uploadedFiles = Array.isArray(req.files) ? req.files : [];
+  const analysisOptions = { difficultyKeys: readDifficultyKeys(req.body) };
 
   if (uploadedFiles.length > 0) {
     const parsedRuns = uploadedFiles
@@ -76,7 +93,7 @@ app.post("/analyze", upload.array("runFiles"), (req, res) => {
         }
       });
 
-    const analysisResult = analyzeRuns(parsedRuns);
+    const analysisResult = analyzeRuns(parsedRuns, analysisOptions);
 
     return res.json({
       inputMode: "uploaded_files",
@@ -85,7 +102,7 @@ app.post("/analyze", upload.array("runFiles"), (req, res) => {
     });
   }
 
-  const runsFolderPath = req.body.runsFolderPath || defaultRunsFolderPath;
+  const runsFolderPath = req.body?.runsFolderPath || defaultRunsFolderPath;
 
   const validation = validateRunsFolderPath(runsFolderPath);
   if (!validation.ok) {
@@ -121,7 +138,7 @@ app.post("/analyze", upload.array("runFiles"), (req, res) => {
         }
       });
 
-    const analysisResult = analyzeRuns(parsedRuns);
+    const analysisResult = analyzeRuns(parsedRuns, analysisOptions);
 
     res.json({
       inputMode: "default_folder",

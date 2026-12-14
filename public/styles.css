@@ -138,3 +138,45 @@ td[style*="background-color"] {
   margin-top: 6px;
   white-space: pre-line;
 }
+
+.difficulty-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.difficulty-filter-label {
+  margin-right: 4px;
+}
+
+.difficulty-button {
+  margin-bottom: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111;
+  background: #e3e8f0;
+  border: 1px solid #a9b4c6;
+  border-radius: 6px;
+}
+
+.difficulty-button:hover {
+  background: #d3dbe8;
+}
+
+.difficulty-button.inactive {
+  opacity: 0.45;
+}
+
+.difficulty-count {
+  margin-left: 4px;
+  font-weight: 400;
+  color: #555;
+}
+
+.difficulty-shortcut {
+  background: white;
+  font-weight: 400;
+}

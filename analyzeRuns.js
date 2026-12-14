@@ -268,15 +268,88 @@ function countCardStats(parsedRuns) {
   };
 }
 
-function analyzeRuns(parsedRuns) {
+// Difficulty is treated as one ordered scale: ascension 0 to 10, then Dread.
+// Dread is stored as a separate game mode, but it plays as the step above
+// ascension 10, so it sits at position 11. Any other game mode (for example
+// Blitz) is not on that scale and gets its own entry after it.
+const DREAD_ORDER = 11;
+const OTHER_MODE_ORDER = 100;
+
+function getRunDifficulty(runData) {
+  const gameMode =
+    typeof runData.game_mode === "string"
+      ? runData.game_mode.toLowerCase()
+      : "standard";
+
+  if (gameMode === "dread") {
+    return { key: "dread", label: "Dread", order: DREAD_ORDER };
+  }
+
+  if (gameMode !== "standard") {
+    return {
+      key: `mode:${gameMode}`,
+      label: gameMode.charAt(0).toUpperCase() + gameMode.slice(1),
+      order: OTHER_MODE_ORDER,
+    };
+  }
+
+  const ascension = Number.isInteger(runData.ascension) ? runData.ascension : 0;
+
+  return { key: `a${ascension}`, label: `A${ascension}`, order: ascension };
+}
+
+// Every difficulty present in the runs, lowest first, with run and win counts.
+function listDifficulties(parsedRuns) {
+  const difficulties = {};
+
+  for (const parsedRun of parsedRuns) {
+    if (!parsedRun.parseSucceeded || !parsedRun.runData) continue;
+
+    const difficulty = getRunDifficulty(parsedRun.runData);
+
+    if (!difficulties[difficulty.key]) {
+      difficulties[difficulty.key] = { ...difficulty, runs: 0, wins: 0 };
+    }
+
+    difficulties[difficulty.key].runs++;
+
+    if (parsedRun.runData.win === true) {
+      difficulties[difficulty.key].wins++;
+    }
+  }
+
+  return Object.values(difficulties).sort(
+    (a, b) => a.order - b.order || a.label.localeCompare(b.label),
+  );
+}
+
+// options.difficultyKeys: array of difficulty keys to include, or omitted
+// for all runs. Files that failed to parse are always kept so they still
+// show up in the skipped counts.
+function analyzeRuns(parsedRuns, options = {}) {
+  const difficultyKeys = Array.isArray(options.difficultyKeys)
+    ? new Set(options.difficultyKeys)
+    : null;
+
+  const selectedRuns = difficultyKeys
+    ? parsedRuns.filter(
+        (parsedRun) =>
+          !parsedRun.parseSucceeded ||
+          !parsedRun.runData ||
+          difficultyKeys.has(getRunDifficulty(parsedRun.runData).key),
+      )
+    : parsedRuns;
+
   return {
     summary: {
       totalFilesFound: parsedRuns.length,
+      runsAnalyzed: selectedRuns.length,
     },
-    winsAndLosses: countWinsAndLosses(parsedRuns),
-    runsByCharacter: countRunsByCharacter(parsedRuns),
-    relicStats: countRelicStats(parsedRuns),
-    cardStats: countCardStats(parsedRuns),
+    difficulties: listDifficulties(parsedRuns),
+    winsAndLosses: countWinsAndLosses(selectedRuns),
+    runsByCharacter: countRunsByCharacter(selectedRuns),
+    relicStats: countRelicStats(selectedRuns),
+    cardStats: countCardStats(selectedRuns),
   };
 }
 
